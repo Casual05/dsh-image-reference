@@ -162,7 +162,10 @@ test('已有缓存时不再请求', async () => {
   assert.equal(service.stats().skipped, 1)
 })
 
-test('超时记失败并冷却', async () => {
+test('超时记失败并冷却', async (t) => {
+  // AbortSignal.timeout 不会保持事件循环存活；这里的 mock 没有真实网络 I/O。
+  const deadline = setTimeout(() => {}, 1_000)
+  t.after(() => clearTimeout(deadline))
   const { service, state, settings } = makeService({
     llm: makeLlm({ hang: true }),
     settings: readSettings({ caption: { retries: 0, timeoutMs: 30 } }),

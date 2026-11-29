@@ -1,17 +1,28 @@
 {
   "name": "dsh-image-reference",
   "version": "0.1.0",
-  "description": "Reduce time to first token (TTFT) in image-heavy DeepSeek Harness chats with lightweight references for older images.",
+  "description": "Reduce TTFT in image-heavy DeepSeek Harness (DSH) chats by replacing older images with lightweight references, descriptions, and optional thumbnails.",
   "keywords": [
+    "deepseek",
     "deepseek-harness",
     "dsh",
     "dsh-plugin",
     "image",
+    "vision",
+    "multimodal",
     "context",
     "ttft",
     "attachments"
   ],
+  "author": {
+    "name": "Casual05",
+    "url": "https://github.com/Casual05"
+  },
   "license": "MIT",
+  "homepage": "https://github.com/Casual05/dsh-image-reference#readme",
+  "bugs": {
+    "url": "https://github.com/Casual05/dsh-image-reference/issues"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Casual05/dsh-image-reference.git"
@@ -30,6 +41,7 @@
     "README.md",
     "README.en.md",
     "DESIGN.zh.md",
+    "DESIGN.en.md",
     "LICENSE"
   ],
   "scripts": {
@@ -44,11 +56,11 @@
     }
   },
   "engines": {
-    "node": ">=20",
-    "dsh": ">=0.2.0-0 <0.3.0"
+    "node": ">=22.19.0",
+    "dsh": ">=0.2.0-rc.1 <0.2.3-0 || >=0.2.1-alpha.1 <0.2.1 || >=0.2.2-alpha.2 <0.2.2 || >=0.2.3-alpha.2 <0.3.0-0"
   },
   "peerDependencies": {
-    "@deepseek-ai/schemastery": ">=3.18.4 <4",
-    "@deepseek-ai/dsh-llm": ">=0.2.0-0 <0.3.0"
+    "@deepseek-ai/schemastery": ">=3.18.4 <4 || >=3.18.5-alpha.1 <3.18.5 || >=3.18.6-alpha.1 <3.18.6 || >=3.20.0-alpha.1 <3.20.0",
+    "@deepseek-ai/dsh-llm": ">=0.2.0-rc.1 <0.2.3-0 || >=0.2.1-alpha.1 <0.2.1 || >=0.2.2-alpha.2 <0.2.2 || >=0.2.3-alpha.2 <0.3.0-0"
   }
 }
