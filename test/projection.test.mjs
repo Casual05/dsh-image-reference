@@ -206,3 +206,16 @@ test('assistant 消息不参与改写', () => {
   const result = projectMessages([assistant], env)
   assert.equal(result.messages[0], assistant)
 })
+
+test('子代理 agent-message 计入最近轮次边界，更早轮次的图片会被替换', () => {
+  const firstImage = image('sha256:sub1')
+  const turn1 = { role: 'user', id: 'm1', source: { kind: 'agent-message' }, content: [firstImage] }
+  const turn2 = { role: 'user', id: 'm2', source: { kind: 'agent-message' }, content: [{ type: 'text', text: 'task 2' }] }
+  const env = makeEnv({ keepRecentTurns: 1, agentTurns: true })
+  env.sent.add(occurrenceKey('s1', turn1, '0', firstImage))
+
+  const result = projectMessages([turn1, turn2], env)
+  assert.equal(result.replaced, 1)
+  assert.equal(result.messages[0].content[0].type, 'text')
+  assert.equal(result.messages[1], turn2)
+})

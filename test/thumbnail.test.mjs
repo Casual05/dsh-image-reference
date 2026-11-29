@@ -49,7 +49,7 @@ test('longEdgeDimensions 等比缩放、只缩不放', () => {
 })
 
 test('成功生成并缓存缩略图', async () => {
-  const settings = readSettings({})
+  const settings = readSettings({ features: { thumbnail: true } })
   const state = makeState()
   const attachments = makeAttachments()
   const service = new ThumbnailService({ attachments, settings: () => settings, state, logger: { info() {}, warn() {} } })
@@ -63,7 +63,7 @@ test('成功生成并缓存缩略图', async () => {
 })
 
 test('同一张图重复入队只生成一次', async () => {
-  const settings = readSettings({})
+  const settings = readSettings({ features: { thumbnail: true } })
   const state = makeState()
   const attachments = makeAttachments()
   const service = new ThumbnailService({ attachments, settings: () => settings, state, logger: { info() {}, warn() {} } })
@@ -74,7 +74,7 @@ test('同一张图重复入队只生成一次', async () => {
 })
 
 test('失败后记冷却，重复入队被跳过', async () => {
-  const settings = readSettings({})
+  const settings = readSettings({ features: { thumbnail: true } })
   const state = makeState()
   const attachments = makeAttachments({ fail: true })
   const service = new ThumbnailService({ attachments, settings: () => settings, state, logger: { info() {}, warn() {} } })

@@ -22,7 +22,7 @@ As a chat with screenshots grows, follow-up turns can repeatedly re-upload earli
 
 - **Keep recent images, lighten older ones**: Retains full images for the latest user turn and its tool outputs by default, replacing older eligible images once the request reaches the threshold.
 - **Non-blocking background preparation**: Descriptions and thumbnails are generated asynchronously in the background. First-time images follow the normal DSH path, and failed or interrupted turns are never marked as sent so retries keep full images.
-- **Smart description presets**: Built-in `auto`, `standard`, and `error-screenshot` presets preserve high-signal details (such as error messages, file paths, line/column numbers, and code lines), with full support for custom `caption.prompt`.
+- Built-in `auto`, `standard`, `error-screenshot`, and `ui-layout` presets capture image details. You can also set a custom `caption.prompt`.
 - **Native DSH settings card**: Configure toggles, presets, routing, and cache controls directly in the Web UI—most options take effect immediately without editing YAML.
 - **Graceful fallback & disk persistence**: Falls back cleanly to available references or original images if a background task fails, and persists the ledger and cache to disk across restarts.
 
@@ -89,13 +89,14 @@ dsh plugin --profile web add (Get-Location).Path
 
 | Preset | Config Value | Best For & Extracted Details |
 |---|---|---|
-| **Auto** (default) | `auto` | Classifies the image and extracts fields in a single background call: error outputs, build/test failures, stack traces, and editor diagnostics use `error-screenshot`; other images use `standard`. |
-| **Standard** | `standard` | General screenshots and UI views—captures image type, brief summary, visible text, and details worth verifying. |
+| **Auto** (default) | `auto` | Classifies the image and extracts fields in a single background call: error outputs, build/test failures, stack traces, and editor diagnostics use `error-screenshot`; UI layouts, styling views, mockups, and diagrams use `ui-layout`; other images use `standard`. |
+| **Standard** | `standard` | General screenshots, data tables, and terminal views—prioritizes visible text with exact labels, units, and list order, followed by a brief summary and uncertain details. |
 | **Error screenshot** | `error-screenshot` | Terminal errors, stack traces, and IDE diagnostics—prioritizes exact error text, file path, line/column numbers, and relevant code lines. Only readable line numbers are recorded; exact fields exceeding the character budget are omitted whole rather than truncated mid-line. |
+| **UI layout / diagram** | `ui-layout` | Web/app UIs, page styling, wireframes, architecture diagrams, and flowcharts—captures regions, hierarchy, alignment, visual style, and key labels; supports attaching a small thumbnail when thumbnails are enabled. |
 
-- Validated structured fields are stored alongside the compact text injected into future turns. Plain-text model responses are still accepted as descriptions.
+- Each image's extracted details are cached with a default budget of `4,000` characters. Follow-up requests include up to `400` characters of description by default. Raising `maxChars` reformats entries saved in the new cache format.
 - Setting a custom `caption.prompt` switches to a custom description workflow.
-- Upgrading to `auto` continues reusing compatible cached descriptions under the same description route and settings until newer descriptions are generated.
+- After an upgrade, compatible cached descriptions stay active seamlessly until newer descriptions are ready.
 
 ## Configuration
 
@@ -106,9 +107,11 @@ Open **Settings → Plugins → dsh-image-reference → Configure** (all options
 | Setting | Default | Description |
 |---|---|---|
 | Text description | On | Generate descriptions with a vision model. Follows the active route by default, or set a dedicated provider and model ID. |
-| Description preset | Detect automatically | Choose between `Detect automatically`, `Standard`, and `Error screenshot`. |
+| Description preset | Detect automatically | Choose between `Detect automatically`, `Standard`, `Error screenshot`, and `UI layout / diagram`. |
 | Description style / language | Structured / English | Switch between structured, one-sentence summary, or OCR-first; supports English (fewest tokens), Chinese, or matching the image language. |
-| Small thumbnail | On | Generates a thumbnail up to `320 px` on the long edge and `64 KiB` max; used only when smaller than the source image. |
+| Small thumbnail | Off | Off by default to minimize TTFT; when enabled, generates a thumbnail up to `320 px` on the long edge and `64 KiB` max (used only when smaller than the source). |
+| Thumbnail scope | UI layout / diagrams only | Applies when thumbnails are enabled: defaults to attaching thumbnails only for `ui-layout` images (explicit or auto-classified), or switch to all images. |
+| Apply in subagent chats | On | Turn off to skip detected subagent sessions. When session metadata is unavailable, relayed agent messages are used as a signal. |
 | Take over from image # | `1` | Replaces eligible older images once the request contains at least this many non-offloaded images. |
 | Recent user turns that keep full images | `1` | Set to `0` to replace eligible images as early as possible after a successful first send. |
 | Save memory to disk | On | Persists the ledger and cache across restarts. Persistence and location changes take effect after restarting DSH. |
@@ -124,16 +127,20 @@ For queue limits, concurrency, retries, provider allowlists, or custom prompts, 
   config:
     features:
       caption: true
-      thumbnail: true
+      thumbnail: false      # Off by default; paired with thumbnail.scope below
+      subagents: true       # Apply in subagent sessions
       minImages: 1
       keepRecentTurns: 1
     caption:
-      preset: auto          # auto | standard | error-screenshot
+      preset: auto          # auto | standard | error-screenshot | ui-layout
       style: structured     # structured | brief | ocr
       language: en          # en | zh | auto
-      maxChars: 400
+      maxChars: 400         # Compact description budget sent per request
+      maxStoredChars: 4000  # Full extraction budget stored locally per image
+      maxTokens: 0          # 0 = auto-derived from maxStoredChars (capped at 2048)
       maxQueue: 200
     thumbnail:
+      scope: ui-layout      # ui-layout (UI/diagrams only) | all
       longEdge: 320
       maxBytes: 65536
       maxQueue: 200

@@ -177,13 +177,18 @@ test('超时记失败并冷却', async (t) => {
   assert.match(state.data.failures[key].reason, /TimeoutError|abort/iu)
 })
 
-test('自定义 prompt 覆盖内置 system', async () => {
-  const { service, llm } = makeService({
-    settings: readSettings({ caption: { prompt: 'CUSTOM SYSTEM', retries: 0, timeoutMs: 5_000 } }),
+test('自定义提示词覆盖内置 system，纯文本也保留发送上限以外的内容', async () => {
+  const sourceText = 'A readable error line. '.repeat(12).trimEnd()
+  const { service, llm, state, settings } = makeService({
+    llm: makeLlm({ text: sourceText }),
+    settings: readSettings({ caption: { prompt: 'CUSTOM SYSTEM', maxChars: 80, retries: 0, timeoutMs: 5_000 } }),
   })
   service.enqueue({ ref: REF, provider: 'p', model: 'm' })
   await service.drain()
   assert.equal(llm.state.systems[0], 'CUSTOM SYSTEM')
+  const saved = state.getCaption(captionKeyOf(REF.attachmentId, settings.caption, ROUTE))
+  assert.equal(saved.sourceText, sourceText)
+  assert.ok(saved.text.length <= 80)
 })
 
 test('有局部 OCR 输出的错误流不能写入成功缓存', async () => {

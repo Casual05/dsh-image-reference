@@ -35,7 +35,7 @@
 | 维度 | `dsh-image-once` | `dsh-image-reference` |
 |---|---|---|
 | 历史图表达方式 | 标记 `offloaded: true`，由适配器输出固定路径占位文本 | 替换为结构化文本块（路径 + 描述），并可选附带小缩略图 |
-| 描述与提示词 | 无 | 内置 `auto` / `standard` / `error-screenshot` 预设，支持自定义 `caption.prompt` |
+| 描述与提示词 | 无 | 内置 `auto` / `standard` / `error-screenshot` / `ui-layout` 预设，支持自定义 `caption.prompt` |
 | 额外模型调用 | 无 | 开启 `caption` 时，每张新附件按配置维度触发一次后台视觉调用 |
 | 缩略图支持 | 无 | 可选生成等比压缩小图（默认长边 ≤ 320 px、≤ 64 KiB，且仅在小于原图时启用） |
 | 近期原图保护 | 无 | 默认保留最近 1 轮用户消息及其工具结果中的原图 |
@@ -71,7 +71,7 @@ occurrenceKey = `${sessionId}\0${messageId}\0${path}\0${attachmentId}`
 
 ### 3.3 替换形态与安全回退
 
-根据 `features.caption` 与 `features.thumbnail` 两个独立开关，替换形态如下：
+`features.caption` 控制描述，`features.thumbnail` 控制小图。小图默认关闭，开启时还受 `thumbnail.scope` 和视觉能力限制。可用内容对应以下形态。
 
 | `caption` | `thumbnail` | 实际输出形态 |
 |---|---|---|
@@ -85,18 +85,20 @@ occurrenceKey = `${sessionId}\0${messageId}\0${path}\0${attachmentId}`
 - 后台任务不阻塞主对话请求；首次替换通常等待至少一种替代内容就绪，避免在刚发送完就立即降级为裸路径。
 - 当描述或缩略图处于失败冷却期，或被用户触发「清除并按需重算描述」时，已替换过的历史图会平滑回退到仍可用的缩略图或只读路径，待描述恢复后自动升级。
 - 若缩略图对象在磁盘上丢失或不可读，优先使用已有文字描述，必要时保留可发送的原图。
+- 仅对 UI 布局使用小图时，描述先就绪可以先发送文字。随后生成的小图可补齐这条引用。
 
 ---
 
 ## 4. 描述预设与结构化提取
 
-内置三种预设（`caption.preset`）：
+内置四种预设（`caption.preset`）：
 
-- **`auto`（默认）**：在单次后台调用中同时完成分类与字段提取——明显的软件报错、构建/测试失败、堆栈跟踪或编辑器诊断走 `error-screenshot`，其余图片走 `standard`。
+- **`auto`（默认）**在单次后台调用中完成分类与字段提取。报错与诊断使用 `error-screenshot`，以视觉结构为重点的界面或示意图使用 `ui-layout`，其余使用 `standard`。
 - **`standard`**：提取图片类型（`imageType`）、画面概况（`summary`）、可见文字（`visibleText`）及待核对细节（`uncertain`）。
 - **`error-screenshot`**：提取原始报错信息（`errorMessage`）、文件路径（`file`）、行号（`line`）、列号（`column`）、相关代码行（`code`）与待核对区域（`uncertain`）。仅在图中清晰可辨时记录行号；超出 `maxChars` 字符预算时整项省略过长的精确字段，避免截断成半行导致误导。
+- **`ui-layout`** 提取区域、层级、视觉样式和关键文案。
 
-校验通过的结构化 JSON 字段会与渲染后的紧凑文本一并存入缓存。若模型返回的是普通纯文本，也会经清洗后作为有效描述保存。配置自定义 `caption.prompt` 时则直接走自定义提示词流程。
+插件按 `maxStoredChars` 保存校验后的字段或清洗后的纯文本，并按 `maxChars` 生成请求使用的精简描述。发送预算放不下的精确字段，只要符合保存预算，仍完整留在缓存里。改变发送预算时可以用已保存的内容重新排版。配置自定义 `caption.prompt` 时直接走自定义提示词流程，保存和发送仍使用各自的预算。
 
 ---
 
@@ -109,18 +111,20 @@ occurrenceKey = `${sessionId}\0${messageId}\0${path}\0${attachmentId}`
   config:
     features:
       caption: true
-      thumbnail: true
+      thumbnail: false       # 默认关闭；开启后默认仅用于 ui-layout 预设
+      subagents: true        # 子代理会话是否沿用本插件
       minImages: 1           # 请求内未卸载图片达到该数量才开始接管
       keepRecentTurns: 1     # 保留原图的最近用户轮数（0 = 尽早接管）
     providers: {}            # 空 = 所有 provider 生效；可按 provider/models 精细限定
     caption:
       provider: ""           # 与 model 同时填写才生效；留空 = 跟随当前请求
       model: ""
-      preset: auto           # auto | standard | error-screenshot
+      preset: auto           # auto | standard | error-screenshot | ui-layout
       style: structured      # structured | brief | ocr
       language: en           # en | zh | auto
-      maxChars: 400
-      maxTokens: 0           # 0 = 按 maxChars 自动推算
+      maxChars: 400          # 每张图随请求发送的描述字数
+      maxStoredChars: 4000   # 每张图本地保存的提取结果预算
+      maxTokens: 0           # 0 = 按 maxStoredChars 自动推算，最多 2048
       concurrency: 2
       timeoutMs: 60000
       retries: 1
@@ -128,6 +132,7 @@ occurrenceKey = `${sessionId}\0${messageId}\0${path}\0${attachmentId}`
       maxQueue: 200
       prompt: ""             # 非空时完全替代内置 system prompt
     thumbnail:
+      scope: ui-layout       # ui-layout | all
       longEdge: 320
       maxBytes: 65536
       concurrency: 1
@@ -156,7 +161,7 @@ occurrenceKey = `${sessionId}\0${messageId}\0${path}\0${attachmentId}`
 ### 6.1 核心缓存键与写入策略
 
 - **`sent`**：平铺记录 `occurrenceKey -> timestamp`（不按 `sessionId` 分组），超出 `maxOccurrences` 按最旧时间戳淘汰；同时清理不再存在于 `sent` 中的 `forms` 记录。
-- **`captions`**：按 `attachmentId` + 路由/预设/风格/语言/字数等配置维度分键缓存，保存结构化数据与渲染文本；超出 `maxEntries` 按保存时间淘汰最旧条目（读取不刷新时间）。
+- **`captions`** 按 `attachmentId`、描述路由和提取配置分键，缓存可复用的提取结果和精简文本。超过 `maxEntries` 时按保存时间淘汰最旧条目。
 - **`thumbs`**：按 `attachmentId` + `longEdge` + `maxBytes` 分键缓存由 `attachments.saveImage` 返回的持久化引用；超出 `maxEntries` 按保存时间淘汰最旧条目（读取不刷新时间）。
 - **`failures`**：记录描述与缩略图的失败时间与原因，在 `cooldownMs` 期间避免重复重试；超出 `maxEntries` 同样按记录时间淘汰最旧条目。
 - **上限与清理边界**：`maxOccurrences` 与 `maxEntries` 仅控制 `state.json` 中的缓存记录数；执行清空记忆时只清除状态记录，不会顺带删除 DSH 已保存的缩略图附件文件。

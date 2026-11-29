@@ -35,7 +35,7 @@
 | Aspect | `dsh-image-once` | `dsh-image-reference` |
 |---|---|---|
 | Older image representation | Marks `offloaded: true` so the adapter emits a fixed path placeholder | Replaces the block with structured text (path + description) and an optional small thumbnail |
-| Descriptions & presets | None | Built-in `auto` / `standard` / `error-screenshot` presets plus custom `caption.prompt` |
+| Descriptions & presets | None | Built-in `auto` / `standard` / `error-screenshot` / `ui-layout` presets plus custom `caption.prompt` |
 | Additional model calls | None | One background vision call per attachment & description config when `caption` is enabled |
 | Thumbnails | None | Optional scaled-down thumbnail (default ≤ 320 px long edge, ≤ 64 KiB, used only if smaller than source) |
 | Recent-turn retention | None | Keeps full images for the latest user turn and its tool results by default |
@@ -71,7 +71,7 @@ occurrenceKey = `${sessionId}\0${messageId}\0${path}\0${attachmentId}`
 
 ### 3.3 Replacement Modes & Fallback
 
-Behavior is governed directly by the two booleans `features.caption` and `features.thumbnail`:
+`features.caption` controls descriptions. `features.thumbnail` is off by default and, when enabled, respects `thumbnail.scope` and the active model's vision support. The available content determines the replacement mode.
 
 | `caption` | `thumbnail` | Effective Output |
 |---|---|---|
@@ -85,18 +85,20 @@ Behavior is governed directly by the two booleans `features.caption` and `featur
 - Background tasks never block the main chat stream. Initial replacement generally waits until a replacement artifact is ready rather than immediately degrading to a bare path.
 - If description generation is in failure cooldown—or after the user triggers **Clear and rebuild descriptions on demand**—previously replaced images gracefully fall back to a cached thumbnail or readable path and upgrade automatically once a new description succeeds.
 - If a cached thumbnail object is missing on disk, the plugin prefers an existing text description or retains the sendable original image when needed.
+- With thumbnails scoped to UI layouts, a description can be used immediately and gain a thumbnail when it is ready.
 
 ---
 
 ## 4. Description Presets & Structured Extraction
 
-Three presets are supported via `caption.preset`:
+Four presets are available through `caption.preset`.
 
-- **`auto` (default)**: Classifies the image and extracts structured fields in a single background call—visible software errors, failed builds/tests, stack traces, and editor diagnostics use `error-screenshot`; all other images use `standard`.
+- **`auto` (default)** classifies and extracts in a single background call. Errors and diagnostics use `error-screenshot`, layouts and diagrams with relevant visual structure use `ui-layout`, and other images use `standard`.
 - **`standard`**: Captures `imageType`, `summary`, `visibleText`, and `uncertain` details.
 - **`error-screenshot`**: Captures verbatim `errorMessage`, `file`, `line`, `column`, relevant `code` lines, and `uncertain` areas. Line numbers are recorded only when visibly legible; exact fields that exceed `maxChars` are omitted whole rather than truncated mid-line.
+- **`ui-layout`** captures regions, hierarchy, visual style, and key labels.
 
-Validated JSON fields are persisted alongside the rendered compact text used in prompts. Plain-text model outputs are still accepted as fallback descriptions. Setting a non-empty `caption.prompt` switches to a custom prompt flow.
+The plugin retains validated fields or cleaned plain text within `maxStoredChars` and renders the compact request description within `maxChars`. Exact fields that exceed the request budget remain intact in the cache when they fit the storage budget. The request description can be rendered again from the cache after a budget change. Custom prompts use the same two budgets.
 
 ---
 
@@ -109,18 +111,20 @@ The configuration schema lives in [lib/schema.js](lib/schema.js). Every top-leve
   config:
     features:
       caption: true
-      thumbnail: true
+      thumbnail: false       # Off by default; scoped to ui-layout when enabled
+      subagents: true        # Apply in subagent sessions
       minImages: 1           # Minimum non-offloaded images before taking over
       keepRecentTurns: 1     # Recent user turns that keep full images (0 = earliest)
     providers: {}            # Empty = all providers; restrict per provider/models
     caption:
       provider: ""           # Both provider and model are required; empty = follow active route
       model: ""
-      preset: auto           # auto | standard | error-screenshot
+      preset: auto           # auto | standard | error-screenshot | ui-layout
       style: structured      # structured | brief | ocr
       language: en           # en | zh | auto
-      maxChars: 400
-      maxTokens: 0           # 0 = auto-derived from maxChars
+      maxChars: 400          # Description characters sent per image
+      maxStoredChars: 4000   # Local extraction budget per image
+      maxTokens: 0           # 0 = derived from maxStoredChars, capped at 2048
       concurrency: 2
       timeoutMs: 60000
       retries: 1
@@ -128,6 +132,7 @@ The configuration schema lives in [lib/schema.js](lib/schema.js). Every top-leve
       maxQueue: 200
       prompt: ""             # Replaces built-in system prompt when non-empty
     thumbnail:
+      scope: ui-layout       # ui-layout | all
       longEdge: 320
       maxBytes: 65536
       concurrency: 1
@@ -156,7 +161,7 @@ By default, state is saved to `$DSH_PROFILE_DIR/image-reference/state.json` (typ
 ### 6.1 Cache Keys & Write Strategy
 
 - **`sent`**: Flat map of `occurrenceKey -> timestamp` (not grouped by `sessionId`), evicting the oldest entries once `maxOccurrences` is exceeded; `forms` entries whose keys are no longer in `sent` are cleaned up alongside.
-- **`captions`**: Keyed by `attachmentId` plus routing, preset, style, language, and budget parameters; stores structured fields and rendered text, evicting the oldest entries by saved timestamp at `maxEntries` (reads do not refresh timestamps).
+- **`captions`** uses the attachment ID, description route, and extraction settings as its cache key. It stores reusable extraction results and compact descriptions. Entries over `maxEntries` are evicted in order of saved time.
 - **`thumbs`**: Keyed by `attachmentId`, `longEdge`, and `maxBytes`; stores persistent attachment references returned by `attachments.saveImage`, evicting the oldest entries by saved timestamp at `maxEntries` (reads do not refresh timestamps).
 - **`failures`**: Tracks failure timestamps and reasons to enforce `cooldownMs`, also evicting the oldest entries by timestamp at `maxEntries`.
 - **Limits & clearing scope**: `maxOccurrences` and `maxEntries` cap the number of cached records in `state.json`. Clearing memory removes stored state records only and does not delete thumbnail attachment files already saved by DSH.

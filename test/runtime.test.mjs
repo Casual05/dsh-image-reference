@@ -4,7 +4,6 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
-import { legacyCaptionKeyOf, readSettings } from '../lib/config.js'
 import { occurrenceKey } from '../lib/projection.js'
 import { installImageReference } from '../lib/runtime.js'
 
@@ -59,6 +58,7 @@ function fixture(t, settings = {}, options = {}) {
     features: { caption: false, thumbnail: false, keepRecentTurns: 0, ...settings.features },
     state: { persist: true, path: file, ...settings.state },
     caption: { retries: 0, ...settings.caption },
+    thumbnail: { ...settings.thumbnail },
   }
   const attachments = {
     imageHostPath: imagePath,
@@ -85,6 +85,7 @@ function fixture(t, settings = {}, options = {}) {
     get(key) {
       if (key === 'fs') return { processPathFromHostPath: (hostPath) => hostPath }
       if (key === 'loader') return { entries: () => entries }
+      if (key === 'agents') return options.agents
     },
     on: (event, handler) => events.set(event, handler),
     effect: (apply) => disposers.push(apply()),
@@ -202,16 +203,19 @@ test('描述设置变化后会补生成，描述请求不会触发插件递归',
   assert.equal(fx.seen.filter((request) => request.purpose).length, 2)
 })
 
-test('报错预设把第 17 行存成独立字段并带入下一次历史请求', async (t) => {
+test('报错完整存储、按请求裁剪，调大发送预算不重新读图', async (t) => {
   let captionCalls = 0
+  const errorMessage = `TypeError: ${'invalid response data '.repeat(23).trimEnd()}`
   const fx = fixture(t, { features: { caption: true }, caption: { preset: 'auto' } }, {
     prepareCall: async (route) => ({
       config: route, inputModalities: ['image'],
       async *stream(request) {
         captionCalls += 1
+        assert.equal(route.maxTokens, 2048)
         assert.match(request.system, /Choose "error-screenshot"/u)
+        assert.match(request.system, /under 4000 characters/u)
         yield { ...DELTA, text: JSON.stringify({
-          preset: 'error-screenshot', errorMessage: 'TypeError', file: 'app.ts', line: 17,
+          preset: 'error-screenshot', errorMessage, file: 'app.ts', line: 17,
           code: [{ line: 17, text: 'items.map(renderItem)' }],
         }) }
         yield FINISH
@@ -223,37 +227,52 @@ test('报错预设把第 17 行存成独立字段并带入下一次历史请求'
   const history = firstBlock(await fx.request({ messages: FOLLOW_UP }, true))
   assert.equal(history.type, 'text')
   assert.match(history.text, /Code 17 \| items\.map\(renderItem\)/u)
+  assert.ok(!history.text.includes(errorMessage))
+  fx.cfg.caption.maxChars = 800
+  const expanded = firstBlock(await fx.request({ messages: FOLLOW_UP }, true))
+  assert.ok(expanded.text.includes(errorMessage))
+  await tick()
   assert.equal(captionCalls, 1)
   await fx.close()
   const snapshot = JSON.parse(fs.readFileSync(fx.file, 'utf8'))
   const [cached] = Object.values(snapshot.captions)
   assert.equal(cached.data.preset, 'error-screenshot')
+  assert.equal(cached.data.errorMessage, errorMessage)
   assert.deepEqual(cached.data.code, [{ line: 17, text: 'items.map(renderItem)' }])
+  const resumed = fixture(t, { features: { caption: true }, caption: { maxChars: 800 } }, { dir: fx.dir })
+  const afterRestart = firstBlock(await resumed.request({ messages: FOLLOW_UP }, true))
+  assert.ok(afterRestart.text.includes(errorMessage))
+  assert.equal(resumed.probeCalls(), 0)
 })
 
-test('自动预设升级使用旧描述维持减载，随后换成结构化描述', async (t) => {
-  const key = occurrenceKey('s', MESSAGES[0], '0', MESSAGES[0].content[0])
-  const legacy = legacyCaptionKeyOf(IMAGE.attachmentId, readSettings({}).caption, { provider: 'p', model: 'm' })
-  const fx = fixture(t, { features: { caption: true } }, {
-    savedState: { version: 1, sent: { [key]: 1 }, captions: { [legacy]: { text: 'old caption' } } },
-    prepareCall: async (route) => ({
-      config: route, inputModalities: ['image'],
-      async *stream() {
-        yield { ...DELTA, text: '{"preset":"standard","summary":"new structured caption"}' }
-        yield FINISH
-      },
-    }),
-  })
-  const before = firstBlock(await fx.request({}, true))
-  assert.equal(before.type, 'text')
-  assert.match(before.text, /old caption/u)
-  await tick()
-  const after = firstBlock(await fx.request({}, true))
-  assert.match(after.text, /Summary: new structured caption/u)
+test('升级时沿用旧描述，后台完成后再换成新描述', async (t) => {
+  const oldKeys = [['builtin-v2'], ['builtin-v3', 'auto']]
+  for (const suffix of oldKeys) {
+    await t.test(suffix[0], async (subtest) => {
+      const key = occurrenceKey('s', MESSAGES[0], '0', MESSAGES[0].content[0])
+      const legacy = JSON.stringify([IMAGE.attachmentId, 'p', 'm', 'structured', 'en', 400, 800, ...suffix])
+      const fx = fixture(subtest, { features: { caption: true } }, {
+        savedState: { version: 1, sent: { [key]: 1 }, captions: { [legacy]: { text: 'old caption' } } },
+        prepareCall: async (route) => ({
+          config: route, inputModalities: ['image'],
+          async *stream() {
+            yield { ...DELTA, text: '{"preset":"standard","summary":"new structured caption"}' }
+            yield FINISH
+          },
+        }),
+      })
+      const before = firstBlock(await fx.request({}, true))
+      assert.equal(before.type, 'text')
+      assert.match(before.text, /old caption/u)
+      await tick()
+      const after = firstBlock(await fx.request({}, true))
+      assert.match(after.text, /Summary: new structured caption/u)
+    })
+  }
 })
 
 test('失效缩略图退回描述，原生已卸载图片始终为文本', async (t) => {
-  const fx = fixture(t, { features: { caption: true, thumbnail: true } })
+  const fx = fixture(t, { features: { caption: true, thumbnail: true }, thumbnail: { scope: 'all' } })
   await fx.request({}, true)
   await tick()
   const withThumb = await fx.request({}, true)
@@ -309,7 +328,7 @@ test('描述和缩略图失败后使用路径，持续故障不重发原图且�
 test('冷却时先用小图，描述恢复后自动升级并保持稳定', async (t) => {
   let fail = true
   let captionCalls = 0
-  const fx = fixture(t, { features: { caption: true, thumbnail: true } }, {
+  const fx = fixture(t, { features: { caption: true, thumbnail: true }, thumbnail: { scope: 'all' } }, {
     prepareCall: async (route) => {
       captionCalls += 1
       return {
@@ -399,4 +418,108 @@ test('清空操作取消在飞描述，忽略无视取消信号的晚到结果',
   const disk = JSON.parse(fs.readFileSync(fx.file, 'utf8'))
   assert.deepEqual(disk.sent, {})
   assert.deepEqual(disk.captions, {})
+})
+
+test('子代理会话默认沿用插件，关闭 subagents 后原样放行', async (t) => {
+  const fx = fixture(t, { features: { caption: false, thumbnail: false, keepRecentTurns: 1, subagents: true } })
+  const turn1 = { ...MESSAGES[0], id: 'sub-1', source: { kind: 'agent-message' } }
+  const turn2 = { role: 'user', id: 'sub-2', source: { kind: 'agent-message' }, content: [{ type: 'text', text: 'task 2' }] }
+  assert.equal(firstBlock(await fx.request({ messages: [turn1] }, true)).type, 'image')
+  const second = await fx.request({ messages: [turn1, turn2] }, true)
+  assert.equal(firstBlock(second).type, 'text')
+  fx.cfg.features.subagents = false
+  const skipped = await fx.request({ messages: [turn1, turn2] }, true)
+  assert.equal(firstBlock(skipped).type, 'image')
+})
+
+test('会话元数据区分子代理首次任务和主会话收到的代理消息', async (t) => {
+  const agents = new Map([
+    ['parent', { session: { header: {} } }],
+    ['child', { session: { header: { origin: 'subagent' } } }],
+  ])
+  const fx = fixture(t, { features: { keepRecentTurns: 1, subagents: false } }, { agents })
+  const relay = { role: 'user', id: 'relay', source: { kind: 'agent-message' }, content: [{ type: 'text', text: 'progress' }] }
+
+  await fx.request({ sessionId: 'child' }, true)
+  assert.equal(firstBlock(await fx.request({ sessionId: 'child', messages: FOLLOW_UP }, true)).type, 'image')
+
+  await fx.request({ sessionId: 'parent' }, true)
+  const update = await fx.request({ sessionId: 'parent', messages: [MESSAGES[0], relay] }, true)
+  assert.equal(firstBlock(update).type, 'image')
+  const followUp = await fx.request({ sessionId: 'parent', messages: [MESSAGES[0], relay, FOLLOW_UP[1]] }, true)
+  assert.equal(firstBlock(followUp).type, 'text')
+})
+
+test('旧的替换形态仍能在描述重建时避免重发原图', async (t) => {
+  const occurrence = occurrenceKey('s', MESSAGES[0], '0', MESSAGES[0].content[0])
+  const captionKey = JSON.stringify(['', 'p', 'm', 'structured', 'en', 400, 800, 'builtin-v3', 'auto'])
+  const policy = JSON.stringify(['p', 'm', true, true, captionKey, '|320|65536'])
+  const fx = fixture(t, { features: { caption: true, thumbnail: true }, thumbnail: { scope: 'all' } }, {
+    savedState: { version: 1, sent: { [occurrence]: 1 }, forms: { [occurrence]: { policy, form: 'path', at: 1 } } },
+  })
+  assert.equal(firstBlock(await fx.request({}, true)).type, 'text')
+})
+
+test('按布局启用时，晚到的缩略图可以补齐已经发送的文字描述', async (t) => {
+  let resolveThumbnail
+  const thumbnail = new Promise((resolve) => { resolveThumbnail = resolve })
+  const fx = fixture(t, { features: { caption: true, thumbnail: true } }, {
+    attachments: { readImageRequest: () => thumbnail },
+    prepareCall: async (route) => ({
+      config: route, inputModalities: ['image'],
+      async *stream() {
+        yield { ...DELTA, text: '{"preset":"ui-layout","layout":"Two panels"}' }
+        yield FINISH
+      },
+    }),
+  })
+  await fx.request({}, true)
+  await tick()
+  const first = firstBlock(await fx.request({}, true))
+  assert.equal(first.type, 'text')
+  assert.match(first.text, /Two panels/u)
+
+  resolveThumbnail({ data: Buffer.alloc(THUMB.bytes), mediaType: THUMB.mediaType })
+  await tick()
+  for (let index = 0; index < 2; index += 1) {
+    const block = firstBlock(await fx.request({}, true))
+    assert.equal(block.attachment?.attachmentId, THUMB.attachmentId)
+  }
+  await fx.close()
+  const disk = JSON.parse(fs.readFileSync(fx.file, 'utf8'))
+  assert.deepEqual(Object.values(disk.forms).map(({ form }) => form), ['both'])
+})
+
+test('缩略图 scope=ui-layout 时仅在 UI 布局预设附带小图，报错截图保持纯文本', async (t) => {
+  let reply = JSON.stringify({
+    preset: 'ui-layout', imageType: '网页设置页', layout: '左侧导航 + 右侧两列卡片',
+    style: '浅灰底色，蓝色主按钮', visibleText: '保存设置', summary: '设置页布局示意图',
+  })
+  const fx = fixture(t, { features: { caption: true, thumbnail: true }, thumbnail: { scope: 'ui-layout' } }, {
+    prepareCall: async (route) => ({
+      config: route, inputModalities: ['image'],
+      async *stream() {
+        yield { type: 'text-delta', text: reply, index: 0 }
+        yield FINISH
+      },
+    }),
+  })
+  await fx.request({}, true)
+  await tick()
+  const uiResult = await fx.request({}, true)
+  assert.equal(firstBlock(uiResult).type, 'image')
+  assert.equal(firstBlock(uiResult).attachment.attachmentId, THUMB.attachmentId)
+  assert.match(uiResult.messages[0].content[1].text, /Layout:/u)
+
+  reply = JSON.stringify({
+    preset: 'error-screenshot', errorMessage: 'ReferenceError: x is not defined', file: 'app.js', line: 9,
+  })
+  const errRef = { ...IMAGE, attachmentId: 'sha256:errimg' }
+  fs.writeFileSync(fx.imagePath(errRef), Buffer.alloc(errRef.bytes))
+  const errMsg = [{ role: 'user', id: 'm-err', content: [{ type: 'image', attachment: errRef }] }]
+  await fx.request({ messages: errMsg }, true)
+  await tick()
+  const errResult = await fx.request({ messages: errMsg }, true)
+  assert.equal(firstBlock(errResult).type, 'text')
+  assert.match(firstBlock(errResult).text, /ReferenceError: x is not defined/u)
 })
