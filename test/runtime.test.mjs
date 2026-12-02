@@ -77,6 +77,8 @@ function fixture(t, settings = {}, options = {}) {
       return { config: route, inputModalities: ['image'], stream: (request) => original.stream(request) }
     },
   }
+  const rpcHandlers = new Map()
+  const httpRoutes = []
   installImageReference({
     llm, attachments, logger: {
       info(message) { info.push(message) },
@@ -86,6 +88,24 @@ function fixture(t, settings = {}, options = {}) {
       if (key === 'fs') return { processPathFromHostPath: (hostPath) => hostPath }
       if (key === 'loader') return { entries: () => entries }
       if (key === 'agents') return options.agents
+      if (key === 'connection') {
+        return {
+          rpc: {
+            handle: (channel, handler) => {
+              rpcHandlers.set(channel, handler)
+              return () => rpcHandlers.delete(channel)
+            },
+          },
+        }
+      }
+      if (key === 'webServer') {
+        return {
+          register: (route) => {
+            httpRoutes.push(route)
+            return () => {}
+          },
+        }
+      }
     },
     on: (event, handler) => events.set(event, handler),
     effect: (apply) => disposers.push(apply()),
@@ -108,7 +128,7 @@ function fixture(t, settings = {}, options = {}) {
     for await (const _chunk of call.stream(req)) {}
     return seen.filter((item) => !item.purpose).at(-1)
   }
-  return { adapters, cfg, close, dir, entries, events, file, imagePath, info, original, seen, warnings, request, probeCalls: () => probeCalls }
+  return { adapters, cfg, close, dir, entries, events, file, httpRoutes, imagePath, info, original, rpcHandlers, seen, warnings, request, probeCalls: () => probeCalls }
 }
 
 const firstBlock = (request) => request.messages[0].content[0]
@@ -522,4 +542,123 @@ test('缩略图 scope=ui-layout 时仅在 UI 布局预设附带小图，报错�
   const errResult = await fx.request({ messages: errMsg }, true)
   assert.equal(firstBlock(errResult).type, 'text')
   assert.match(firstBlock(errResult).text, /ReferenceError: x is not defined/u)
+})
+
+test('dashboard RPC 返回会话统计、图片描述预览并支持清空操作', async (t) => {
+  const fx = fixture(t, { features: { caption: true, thumbnail: false } })
+  const handler = fx.rpcHandlers.get('/dsh-image-reference')
+  assert.equal(typeof handler, 'function')
+
+  const unknown = await handler('unknown', {})
+  assert.equal(unknown.ok, false)
+
+  await fx.request({ sessionId: 's-dash' }, true)
+  await tick()
+  await fx.request({ sessionId: 's-dash' }, true)
+
+  const res = await handler('dashboard', { sessionId: 's-dash' })
+  assert.equal(res.ok, true)
+  const snap = res.value
+  assert.equal(snap.status, 'active')
+  assert.equal(snap.session.replaced, 1)
+  assert.equal(snap.session.images.length, 1)
+  assert.equal(snap.session.images[0].status, 'caption')
+  assert.match(snap.session.images[0].sentPreview, /fixture caption/u)
+  assert.equal(snap.totals.captionCount, 1)
+
+  const cleared = await handler('dashboard', { sessionId: 's-dash', action: 'clearAll' })
+  assert.equal(cleared.ok, true)
+  assert.equal(cleared.value.totals.captionCount, 0)
+  assert.equal(cleared.value.totals.replaced, 0)
+  assert.equal(cleared.value.session.images.length, 0)
+})
+
+test('dashboard RPC 实测三桶 TTFT（原图/首次替换/稳态）并精准统计工具回读次数', async (t) => {
+  const fx = fixture(t, { features: { caption: false, thumbnail: false } })
+  const handler = fx.rpcHandlers.get('/dsh-image-reference')
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+  // 第 1 次：纯原图
+  await fx.request({
+    sessionId: 's-ttft',
+    async *behavior() {
+      await sleep(35)
+      yield DELTA
+      yield FINISH
+    },
+  }, true)
+
+  // 第 2 次：首次替换（缓存重算桶）
+  await fx.request({
+    sessionId: 's-ttft',
+    async *behavior() {
+      await sleep(18)
+      yield DELTA
+      yield FINISH
+    },
+  }, true)
+
+  // 第 3 次：稳态替换
+  await fx.request({
+    sessionId: 's-ttft',
+    async *behavior() {
+      await sleep(5)
+      yield DELTA
+      yield FINISH
+    },
+  }, true)
+
+  // 模拟模型调用 read_image 回读同一 attachmentId（在 tool 消息里以新 message.id 出现）
+  const rereadMsg = { role: 'tool', id: 'tool-reread-1', content: [{ type: 'image', attachment: IMAGE }] }
+  await fx.request({ sessionId: 's-ttft', messages: [MESSAGES[0], rereadMsg] }, true)
+  // 同一条回读结果留在历史里再次发送，不应重复计次
+  await fx.request({ sessionId: 's-ttft', messages: [MESSAGES[0], rereadMsg] }, true)
+
+  const res = await handler('dashboard', { sessionId: 's-ttft' })
+  assert.equal(res.ok, true)
+  const { ttft, rereads } = res.value.session
+  assert.equal(ttft.fullCount, 1)
+  assert.equal(ttft.firstReplaceCount, 1)
+  assert.equal(ttft.steadyCount, 1)
+  assert.ok(ttft.fullAvgMs >= 20)
+  assert.ok(ttft.firstReplaceAvgMs !== null)
+  assert.ok(ttft.steadyAvgMs !== null)
+  assert.equal(rereads, 1)
+  assert.deepEqual(ttft.samples.map((s) => s.kind), ['full', 'firstReplace', 'steady'])
+
+  const route = fx.httpRoutes.find((r) => r.kind === 'exact' && r.path === '/dsh-image-reference/dashboard')
+  assert.ok(route, '应注册 webServer 精确路由兜底')
+  let status = 0
+  let body = ''
+  const req = {
+    method: 'POST',
+    async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify({ sessionId: 's-ttft' })) },
+  }
+  const httpRes = {
+    writeHead(code) { status = code },
+    end(chunk) { body += String(chunk ?? '') },
+  }
+  await route.handler(req, httpRes)
+  assert.equal(status, 200)
+  const parsed = JSON.parse(body)
+  assert.equal(parsed.ok, true)
+  assert.equal(parsed.value.session.ttft.steadyCount, 1)
+  assert.equal(parsed.value.session.rereads, 1)
+})
+
+test('scope=ui-layout 且自动识别描述失败时，自动降级生成并附带缩略图兜底', async (t) => {
+  const fx = fixture(t, { features: { caption: true, thumbnail: true }, thumbnail: { scope: 'ui-layout' } }, {
+    prepareCall: async (route) => ({
+      config: route, inputModalities: ['image'],
+      async *stream() {
+        yield { type: 'finish', reason: { kind: 'error', failure: { message: 'vision failed' } } }
+      },
+    }),
+  })
+  await fx.request({}, true)
+  await tick()
+  await tick()
+  const fallback = await fx.request({}, true)
+  assert.equal(firstBlock(fallback).type, 'image')
+  assert.equal(firstBlock(fallback).attachment.attachmentId, THUMB.attachmentId)
 })

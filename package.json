@@ -1,7 +1,7 @@
 {
   "name": "dsh-image-reference",
-  "version": "0.1.1",
-  "description": "Reduce TTFT in image-heavy DeepSeek Harness (DSH) chats by replacing older images with lightweight references, descriptions, and optional thumbnails.",
+  "version": "0.2.0",
+  "description": "降低 DSH 带图长会话首字延迟（TTFT），将历史图片替换为轻量文字引用与可选缩略图 | Reduce TTFT in image-heavy DSH chats with lightweight image references.",
   "keywords": [
     "deepseek",
     "deepseek-harness",

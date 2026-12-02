@@ -114,23 +114,32 @@ test('bundle 能在最小 React / 窗口环境下加载并注册卡片', () => {
   assert.deepEqual([...api.inject], ['slots', 'locale', 'remote', 'remote.llm'])
   assert.equal(typeof api.apply, 'function')
 
-  let slot = null
+  const slots = []
   const fakeCtx = {
     effect: (fn) => fn(),
     locale: { register: () => {} },
     slots: {
       inject: (_name, fn) => fn(),
-      register: (options, component) => { slot = { options, component } },
+      register: (options, component) => { slots.push({ options, component }) },
     },
     remote: {},
   }
   api.apply(fakeCtx)
 
+  const slot = slots.find((entry) => entry.options.name === 'plugins.row.config')
+  const tabSlot = slots.find((entry) => entry.options.name === 'conversation.view')
   assert.ok(slot, '没有注册 plugins.row.config 槽')
-  assert.equal(slot.options.name, 'plugins.row.config')
   assert.equal(slot.options.key, 'dsh-image-reference#image-reference')
   assert.equal(slot.options.locale, 'dsh-image-reference')
   assert.equal(typeof slot.component, 'function')
+
+  assert.ok(tabSlot, '没有注册 conversation.view 槽')
+  assert.equal(tabSlot.options.id, 'image-reference')
+  assert.equal(tabSlot.options.locale, 'dsh-image-reference')
+  assert.equal(typeof tabSlot.component, 'function')
+  assert.equal(tabSlot.options.label((k) => k), 'tabLabel')
+  const dashTree = tabSlot.component({ sessionId: 's1', t: (key) => key })
+  assert.ok(dashTree !== undefined)
 
   // 渲染 summary 视图（不涉及 hooks 的组件只在 props 齐全时使用。
   // React hooks 在这里是假的，只验证组件函数能返回元素）。

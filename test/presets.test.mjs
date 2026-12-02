@@ -107,3 +107,35 @@ test('非结构化回复可作说明，残缺 JSON 或预设不匹配不会存�
   assert.throws(() => parsePresetCaption('{"preset":"other"}', options()), /unexpected/u)
   assert.throws(() => parsePresetCaption('{"preset":"standard"}', options({ preset: 'error-screenshot' })), /unexpected/u)
 })
+
+test('字段返回数组时正常拼接保留，字段全空时降级保存原文而非报空', () => {
+  const withArray = parsePresetCaption(JSON.stringify({
+    preset: 'ui-layout',
+    imageType: '游戏库页面',
+    layout: ['<sidebar-left> Games(19)', '<main> Play | 3.4 hrs'],
+    visibleText: ['Hollow Knight', 'Celeste', 'Hades'],
+  }), options({ language: 'zh', preset: 'ui-layout' }))
+  assert.match(withArray.data.visibleText, /Hollow Knight \/ Celeste \/ Hades/u)
+  assert.match(withArray.text, /<sidebar-left> Games\(19\)/u)
+
+  const emptyFields = parsePresetCaption(JSON.stringify({
+    preset: 'ui-layout',
+    extraNote: '模型用了未约定字段名',
+  }), options({ language: 'zh', preset: 'ui-layout' }))
+  assert.match(emptyFields.text, /extraNote/u)
+})
+
+test('ui-layout 精简发送时优先保住可见文字，不会被超长 layout 吃光预算', () => {
+  const result = parsePresetCaption(JSON.stringify({
+    preset: 'ui-layout',
+    imageType: '游戏库页面',
+    layout: '<sidebar-left> ' + '区域描述内容 '.repeat(90),
+    style: '深蓝底色，绿色主按钮',
+    visibleText: 'Grand Theft Auto V 增强版 / 69.2 小时 / 成就 17/77',
+  }), options({ language: 'zh', preset: 'ui-layout', maxChars: 400 }))
+  assert.ok(result.text.length <= 400)
+  assert.match(result.text, /Grand Theft Auto V 增强版/u)
+  assert.match(result.text, /69\.2 小时/u)
+  assert.match(result.text, /布局结构: <sidebar-left>/u)
+  assert.ok(result.data.layout.length > 400)
+})
