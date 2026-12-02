@@ -92,8 +92,9 @@ test('描述缓存区分路由和生成参数，缩略图缓存区分尺寸', ()
 })
 
 test('resolveStatePath: profile 默认、home 可切、显式 path 覆盖', () => {
-  const profileDir = path.join('C:', 'tmp', 'profile')
-  const homeDir = path.join('C:', 'tmp', 'home')
+  const profileDir = path.resolve('tmp', 'profile')
+  const homeDir = path.resolve('tmp', 'home')
+  const explicitPath = path.resolve('tmp', 'x.json')
   const settings = readSettings({})
   assert.equal(
     resolveStatePath(settings, { profileDir, homeDir }),
@@ -104,8 +105,8 @@ test('resolveStatePath: profile 默认、home 可切、显式 path 覆盖', () =
     resolveStatePath(home, { profileDir, homeDir }),
     path.join(homeDir, 'image-reference', 'state.json'),
   )
-  const explicit = readSettings({ state: { path: path.join('C:', 'tmp', 'x.json') } })
-  assert.equal(resolveStatePath(explicit, { profileDir, homeDir }), path.join('C:', 'tmp', 'x.json'))
+  const explicit = readSettings({ state: { path: explicitPath } })
+  assert.equal(resolveStatePath(explicit, { profileDir, homeDir }), explicitPath)
 })
 
 test('resolveCaptionRoute: 跟随、指定、半指定回退', () => {
