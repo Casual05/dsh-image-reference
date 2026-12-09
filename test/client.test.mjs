@@ -114,7 +114,7 @@ test('bundle 能在最小 React / 窗口环境下加载并注册卡片', () => {
   })
 
   assert.equal(api.name, 'dsh-image-reference')
-  assert.deepEqual([...api.inject], ['slots', 'locale', 'remote', 'remote.llm', 'configForms'])
+  assert.deepEqual([...api.inject], ['slots', 'locale', 'remote', 'remote.llm'])
   assert.equal(typeof api.apply, 'function')
 
   const slots = []
@@ -148,6 +148,11 @@ test('bundle 能在最小 React / 窗口环境下加载并注册卡片', () => {
     },
   }
   api.apply(fakeCtx)
+
+  // settings.section 走条件注入：configForms 到达之后才注册。
+  const configInject = injected.find((entry) => entry.deps[0] === 'configForms')
+  assert.ok(configInject, '没有请求 configForms 条件注入')
+  configInject.callback({ configForms: fakeCtx.configForms, slots: fakeCtx.slots, effect: (fn) => fn() })
 
   const slot = slots.find((entry) => entry.options.name === 'plugins.row.config')
   const tabSlot = slots.find((entry) => entry.options.name === 'conversation.view')
@@ -239,7 +244,11 @@ test('bundle 能在最小 React / 窗口环境下加载并注册卡片', () => {
       register: (options, component) => { emptySlots.push({ options, component }) },
     },
   }
+  const injectCountBefore = injected.length
   api.apply(emptyCtxWithSlots)
+  const emptyInject = injected.slice(injectCountBefore).find((entry) => entry.deps[0] === 'configForms')
+  assert.ok(emptyInject, '空 namespace 环境下没有请求 configForms 注入')
+  emptyInject.callback({ configForms: emptyCtx.configForms, slots: emptyCtxWithSlots.slots, effect: (fn) => fn() })
   const emptySection = emptySlots.find((entry) => entry.options.name === 'settings.section')
   assert.ok(emptySection, '空 namespace 环境下没有注册 settings.section')
   const waitingTree = [...elements(emptySection.component({ t: (key) => key }))]
@@ -248,9 +257,9 @@ test('bundle 能在最小 React / 窗口环境下加载并注册卡片', () => {
   assert.equal(waitingNote[2], 'sectionWaiting')
 
   // 右侧边栏：注入 sidebarRightTabs 后才登记 tab 类型，缺失时不影响本体。
-  assert.equal(injected.length >= 1, true, '没有请求 sidebarRightTabs 注入')
-  assert.deepEqual([...injected[0].deps], ['sidebarRightTabs'])
-  injected[0].callback({
+  const sidebarInject = injected.find((entry) => entry.deps[0] === 'sidebarRightTabs')
+  assert.ok(sidebarInject, '没有请求 sidebarRightTabs 注入')
+  sidebarInject.callback({
     sidebarRightTabs: fakeCtx.sidebarRightTabs,
     effect: (fn) => fn(),
     slots: fakeCtx.slots,
@@ -271,4 +280,79 @@ test('bundle 能在最小 React / 窗口环境下加载并注册卡片', () => {
   const paneInjected = typeof paneSlot.options.inject === 'function' ? paneSlot.options.inject() : {}
   assert.equal(paneInjected.host, 'sidebar')
   assert.ok(paneSlot.component({ sessionId: 's1', t: (key) => key, host: 'sidebar' }) !== undefined)
+
+  // 审查点 1：没有 configForms 服务时，原有入口必须照常注册（不能因为设置页的依赖卡住 apply）。
+  const bareSlots = []
+  const bareCtx = {
+    effect: (fn) => fn(),
+    locale: { register: () => {} },
+    inject: () => () => {},
+    slots: {
+      inject: (_name, fn) => fn(),
+      register: (options, component) => { bareSlots.push({ options, component }) },
+    },
+    remote: {},
+  }
+  api.apply(bareCtx)
+  assert.ok(bareSlots.some((entry) => entry.options.name === 'plugins.row.config'), '缺 configForms 时丢了配置卡')
+  assert.ok(bareSlots.some((entry) => entry.options.name === 'conversation.view'), '缺 configForms 时丢了会话看板')
+  assert.equal(bareSlots.some((entry) => entry.options.name === 'settings.section'), false, '缺 configForms 时不应注册设置页')
+
+  // 审查点 2：命名空间解析必须精确优先；多个同后缀候选时拒绝绑定。
+  function mountSection(namespaces) {
+    const localSlots = []
+    const bound = []
+    const forms = {
+      describe: () => ({
+        getSnapshot: () => ({
+          status: 'ready',
+          view: { namespaces: namespaces.map((ns) => ({ ns })), writable: true, hasDocument: true },
+          error: null,
+        }),
+        subscribe: () => () => {},
+        ensure: () => Promise.resolve(),
+      }),
+      get: (ns) => {
+        bound.push(ns)
+        return {
+          getSnapshot: () => ({ status: 'ready', value: {}, base: {}, user: {}, revision: 5, writable: true }),
+          subscribe: () => () => {},
+          mutate: () => Promise.resolve(true),
+        }
+      },
+    }
+    const ctx = {
+      effect: (fn) => fn(),
+      locale: { register: () => {} },
+      inject: (deps, callback) => {
+        if (deps[0] === 'configForms') callback({ configForms: forms, slots: ctx.slots, effect: (fn) => fn() })
+        return () => {}
+      },
+      slots: {
+        inject: (_name, fn) => fn(),
+        register: (options, component) => { localSlots.push({ options, component }) },
+      },
+      remote: {},
+    }
+    api.apply(ctx)
+    return { section: localSlots.find((entry) => entry.options.name === 'settings.section'), bound }
+  }
+  const hasForm = (tree) => tree.some(([kind, props]) => kind === 'button' && props?.['aria-label'] === 'persist')
+
+  const exactFirst = mountSection(['other#image-reference', 'image-reference'])
+  const exactTree = [...elements(exactFirst.section.component({ t: (key) => key }))]
+  assert.ok(hasForm(exactTree), '精确匹配的命名空间没渲染出表单')
+  assert.deepEqual(exactFirst.bound, ['image-reference'], '同后缀候选排在前面时绑错了命名空间')
+
+  const ambiguous = mountSection(['a#image-reference', 'b#image-reference'])
+  const ambiguousTree = [...elements(ambiguous.section.component({ t: (key) => key }))]
+  const ambiguousNote = ambiguousTree.find(([kind, props]) => kind === 'div' && props?.className === 'dir-note')
+  assert.ok(ambiguousNote, '歧义时没有渲染提示')
+  assert.equal(ambiguousNote[2], 'sectionAmbiguous')
+  assert.deepEqual(ambiguous.bound, [], '歧义时不应绑定任何命名空间')
+
+  const prefixed = mountSection(['dsh-image-reference#image-reference'])
+  const prefixedTree = [...elements(prefixed.section.component({ t: (key) => key }))]
+  assert.ok(hasForm(prefixedTree), '唯一带前缀命名空间没渲染出表单')
+  assert.deepEqual(prefixed.bound, ['dsh-image-reference#image-reference'])
 })
