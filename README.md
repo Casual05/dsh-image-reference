@@ -23,7 +23,8 @@
 - **保留近期原图，自动接管历史图**：默认保留最近一轮用户消息及其工具调用产生的图片，更早的历史图达到阈值后自动切换为轻量引用。
 - **后台异步准备，不阻塞首轮对话**：文字描述与小缩略图在后台异步生成，首次发图完全走 DSH 原生链路；请求失败或中断不会提前记账，重试仍可正常发图。
 - **智能描述预设**：内置自动识别（`auto`）、标准预设（`standard`）、报错截图（`error-screenshot`）和 UI 布局（`ui-layout`），也支持自定义提示词。
-- **原生风格 Web 配置页**：内置 DSH 设置卡片，大部分开关和参数修改后即时生效，无需手动改 YAML。
+- **可视化统计看板**：在会话顶部「图片引用」页签与右侧栏看板中实时查看体积节省、首字提速（TTFT）、重看原图次数与图片描述明细；统计数据自动持久化并在主会话中聚合子智能体记录，重启或事后回看同样有数。
+- **原生风格配置界面**：支持在 **设置 → 图片引用**（独立设置栏）或 **设置 → 插件 → dsh-image-reference → 配置** 中可视化调整，大部分开关和参数修改后即时生效，无需手动改 YAML。
 - **安全降级与持久化记忆**：描述或缩略图缺失时平滑回退到可用引用或原图；支持将账本与缓存持久化到本地磁盘，重启后无需重复计算。
 
 ## 安装
@@ -44,10 +45,10 @@ dsh plugin --profile web add dsh-image-reference
 
 ### 通过 GitHub Release 安装包
 
-前往 [GitHub Releases](https://github.com/Casual05/dsh-image-reference/releases) 下载对应版本的 `.tgz` 安装包（以 `0.1.0` 为例），桌面端可在 **插件 → 添加插件** 中选择该文件，CLI 可执行：
+前往 [GitHub Releases](https://github.com/Casual05/dsh-image-reference/releases) 下载对应版本的 `.tgz` 安装包（以 `0.2.2` 为例），桌面端可在 **插件 → 添加插件** 中选择该文件，CLI 可执行：
 
 ```bash
-dsh plugin --profile web add ./dsh-image-reference-0.1.0.tgz
+dsh plugin --profile web add ./dsh-image-reference-0.2.2.tgz
 ```
 
 ### 从源码安装
@@ -72,7 +73,7 @@ dsh plugin --profile web add (Get-Location).Path
 ```
 
 > [!IMPORTANT]
-> - 安装或更新插件后请**重启 DSH**，之后可在 **设置 → 插件 → dsh-image-reference → 配置** 中调整参数。
+> - 安装或更新插件后请**重启 DSH**，之后可在 **设置 → 图片引用**（或 **设置 → 插件 → dsh-image-reference → 配置**）中调整参数，并在会话顶部「图片引用」页签或右侧栏查看实时统计看板。
 > - 本插件与 `dsh-image-once` 都会改写模型适配器请求，同一个 profile 下请**二选一**，不要同时启用。
 
 ## 工作原理
@@ -102,7 +103,7 @@ dsh plugin --profile web add (Get-Location).Path
 
 ### Web 设置页常用选项
 
-进入 **设置 → 插件 → dsh-image-reference → 配置** 即可可视化调整（除持久化与保存位置外，均即时生效）：
+进入 **设置 → 图片引用** 或 **设置 → 插件 → dsh-image-reference → 配置** 即可可视化调整（除持久化与保存位置外，均即时生效）：
 
 | 选项 | 默认值 | 说明 |
 |---|---|---|

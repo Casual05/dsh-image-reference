@@ -201,3 +201,33 @@ test('关闭持久化仍执行容量淘汰', async () => {
   assert.deepEqual(Object.keys(store.data.sent), ['newer'])
   assert.deepEqual(store.data.forms, {})
 })
+
+test('telemetry 落盘恢复、clearAll 清空与 sessions 容量淘汰', async (t) => {
+  const dir = tempDir()
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const file = path.join(dir, 'state.json')
+  const store = makeStore(file, { maxTelemetrySessions: 2 })
+  store.load()
+  store.saveTelemetry({
+    totals: { replaced: 3, rereads: 1, originalBytes: 1000, savedBytes: 900, ttft: { fullSum: 200, fullCount: 1, firstSum: 0, firstCount: 0, steadySum: 100, steadyCount: 1, estimatedSavedMs: 100, samples: [] } },
+    routes: { 'p/m': { fullSum: 200, fullCount: 1, firstSum: 0, firstCount: 0, steadySum: 100, steadyCount: 1 } },
+    sessions: {
+      old: { replaced: 1, rereads: 0, originalBytes: 100, savedBytes: 90, lastUpdatedAt: 10, ttft: { samples: [] }, images: {} },
+      mid: { replaced: 1, rereads: 0, originalBytes: 200, savedBytes: 180, lastUpdatedAt: 20, ttft: { samples: [] }, images: {} },
+      newest: { replaced: 1, rereads: 1, originalBytes: 700, savedBytes: 630, lastUpdatedAt: 30, ttft: { samples: [] }, images: {} },
+    },
+  })
+  await store.flush()
+  await store.close()
+
+  const next = makeStore(file, { maxTelemetrySessions: 2 })
+  next.load()
+  const loaded = next.getTelemetry()
+  assert.equal(loaded.totals.replaced, 3)
+  assert.equal(loaded.totals.savedBytes, 900)
+  assert.deepEqual(Object.keys(loaded.sessions).sort(), ['mid', 'newest'])
+  await next.clearAll()
+  assert.equal(next.getTelemetry().totals.replaced, 0)
+  assert.deepEqual(next.getTelemetry().sessions, {})
+  await next.close()
+})

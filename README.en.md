@@ -23,7 +23,8 @@ As a chat with screenshots grows, follow-up turns can repeatedly re-upload earli
 - **Keep recent images, lighten older ones**: Retains full images for the latest user turn and its tool outputs by default, replacing older eligible images once the request reaches the threshold.
 - **Non-blocking background preparation**: Descriptions and thumbnails are generated asynchronously in the background. First-time images follow the normal DSH path, and failed or interrupted turns are never marked as sent so retries keep full images.
 - Built-in `auto`, `standard`, `error-screenshot`, and `ui-layout` presets capture image details. You can also set a custom `caption.prompt`.
-- **Native DSH settings card**: Configure toggles, presets, routing, and cache controls directly in the Web UI—most options take effect immediately without editing YAML.
+- **Visual stats dashboard**: Inspect payload savings, TTFT speedup, `read_image` re-reads, and cached image descriptions from the session **Image Ref** tab or the right sidebar pane. Stats persist to disk and automatically roll up subagent sessions into the parent session view.
+- **Native DSH settings UI**: Configure toggles, presets, routing, and cache controls under **Settings → Image Ref** or **Settings → Plugins → dsh-image-reference → Configure**—most options take effect immediately without editing YAML.
 - **Graceful fallback & disk persistence**: Falls back cleanly to available references or original images if a background task fails, and persists the ledger and cache to disk across restarts.
 
 ## Installation
@@ -44,10 +45,10 @@ dsh plugin --profile web add dsh-image-reference
 
 ### Install from GitHub Release
 
-Download the `.tgz` package for the desired version from [GitHub Releases](https://github.com/Casual05/dsh-image-reference/releases) (using `0.1.0` as an example), then add it via **Plugins → Add plugin** in Desktop or run:
+Download the `.tgz` package for the desired version from [GitHub Releases](https://github.com/Casual05/dsh-image-reference/releases) (using `0.2.2` as an example), then add it via **Plugins → Add plugin** in Desktop or run:
 
 ```bash
-dsh plugin --profile web add ./dsh-image-reference-0.1.0.tgz
+dsh plugin --profile web add ./dsh-image-reference-0.2.2.tgz
 ```
 
 ### Install from source
@@ -72,7 +73,7 @@ dsh plugin --profile web add (Get-Location).Path
 ```
 
 > [!IMPORTANT]
-> - **Restart DSH** after installing or updating the plugin, then customize it under **Settings → Plugins → dsh-image-reference → Configure**.
+> - **Restart DSH** after installing or updating the plugin, then customize it under **Settings → Image Ref** (or **Settings → Plugins → dsh-image-reference → Configure**) and inspect live stats in the session **Image Ref** tab or the right sidebar.
 > - Both `dsh-image-reference` and `dsh-image-once` wrap provider adapter requests—enable **only one** of them per profile.
 
 ## How It Works
@@ -102,7 +103,7 @@ dsh plugin --profile web add (Get-Location).Path
 
 ### Web Settings Card
 
-Open **Settings → Plugins → dsh-image-reference → Configure** (all options except persistence and storage location apply immediately):
+Open **Settings → Image Ref** or **Settings → Plugins → dsh-image-reference → Configure** (all options except persistence and storage location apply immediately):
 
 | Setting | Default | Description |
 |---|---|---|

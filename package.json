@@ -1,6 +1,6 @@
 {
   "name": "dsh-image-reference",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "降低 DSH 带图长会话首字延迟（TTFT），将历史图片替换为轻量文字引用与可选缩略图 | Reduce TTFT in image-heavy DSH chats with lightweight image references.",
   "keywords": [
     "deepseek",

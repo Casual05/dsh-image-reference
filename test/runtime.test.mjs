@@ -662,3 +662,88 @@ test('scope=ui-layout 且自动识别描述失败时，自动降级生成并附�
   assert.equal(firstBlock(fallback).type, 'image')
   assert.equal(firstBlock(fallback).attachment.attachmentId, THUMB.attachmentId)
 })
+
+test('面板统计持久化：未在对话中打开面板、重启后查看仍保留会话与全局数据', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-image-reference-persist-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const first = fixture(t, {}, { dir })
+  await first.request({ sessionId: 'sess-1' }, true)
+  await first.request({ sessionId: 'sess-1', messages: FOLLOW_UP }, true)
+  await first.close()
+
+  const second = fixture(t, {}, { dir })
+  const handler = second.rpcHandlers.get('/dsh-image-reference')
+  const res = await handler('dashboard', { sessionId: 'sess-1' })
+  assert.equal(res.ok, true)
+  assert.equal(res.value.session.sessionId, 'sess-1')
+  assert.equal(res.value.session.replaced, 1)
+  assert.equal(res.value.session.originalBytes, IMAGE.bytes)
+  assert.equal(res.value.session.images.length, 1)
+  assert.equal(res.value.session.images[0].attachmentId, IMAGE.attachmentId)
+  assert.equal(res.value.totals.replaced, 1)
+  assert.equal(res.value.totals.originalBytes, IMAGE.bytes)
+})
+
+test('兼容旧版 state.json：无 telemetry 字段时仍可从 sent/forms 回建历史会话图片', async (t) => {
+  const occKey = occurrenceKey('legacy-sess', MESSAGES[0], '0', MESSAGES[0].content[0])
+  const fx = fixture(t, {}, {
+    savedState: {
+      version: 1,
+      updatedAt: 1000,
+      sent: { [occKey]: 1000 },
+      captions: {
+        [JSON.stringify([IMAGE.attachmentId, 'structured', 'standard', 'zh', 400, 'p/m'])]: {
+          text: '旧会话缓存描述',
+          model: 'p/m',
+          style: 'structured',
+          language: 'zh',
+          chars: 7,
+          createdAt: 1000,
+        },
+      },
+      thumbs: {},
+      failures: {},
+      forms: { [occKey]: { policy: 'p', form: 'caption', at: 1200 } },
+    },
+  })
+  const handler = fx.rpcHandlers.get('/dsh-image-reference')
+  const res = await handler('dashboard', { sessionId: 'legacy-sess' })
+  assert.equal(res.ok, true)
+  assert.equal(res.value.session.replaced, 1)
+  assert.equal(res.value.session.originalBytes, IMAGE.bytes)
+  assert.ok(res.value.session.savedBytes > 0)
+  assert.equal(res.value.session.images.length, 1)
+  assert.equal(res.value.session.images[0].attachmentId, IMAGE.attachmentId)
+  assert.equal(res.value.session.images[0].bytes, IMAGE.bytes)
+  assert.equal(res.value.session.images[0].status, 'caption')
+  assert.equal(res.value.session.images[0].sentPreview, '旧会话缓存描述')
+})
+
+test('主会话面板自动聚合子智能体会话统计，且重启后仍保持父子聚合', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-image-reference-subagent-rollup-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const agents = {
+    get: (sid) => (sid === 'child-1'
+      ? { session: { header: { origin: 'subagent', parentSession: 'parent-1' } } }
+      : undefined),
+  }
+  const first = fixture(t, {}, { dir, agents })
+  await first.request({ sessionId: 'child-1' }, true)
+  await first.request({ sessionId: 'child-1', messages: FOLLOW_UP }, true)
+  const liveHandler = first.rpcHandlers.get('/dsh-image-reference')
+  const liveRes = await liveHandler('dashboard', { sessionId: 'parent-1' })
+  assert.equal(liveRes.ok, true)
+  assert.equal(liveRes.value.session.replaced, 1)
+  assert.equal(liveRes.value.session.originalBytes, IMAGE.bytes)
+  assert.equal(liveRes.value.session.images.length, 1)
+  assert.equal(liveRes.value.session.images[0].attachmentId, IMAGE.attachmentId)
+  await first.close()
+
+  const second = fixture(t, {}, { dir })
+  const restoredHandler = second.rpcHandlers.get('/dsh-image-reference')
+  const restoredRes = await restoredHandler('dashboard', { sessionId: 'parent-1' })
+  assert.equal(restoredRes.ok, true)
+  assert.equal(restoredRes.value.session.replaced, 1)
+  assert.equal(restoredRes.value.session.originalBytes, IMAGE.bytes)
+  assert.equal(restoredRes.value.session.images.length, 1)
+})
