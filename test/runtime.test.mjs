@@ -747,3 +747,31 @@ test('主会话面板自动聚合子智能体会话统计，且重启后仍保�
   assert.equal(restoredRes.value.session.originalBytes, IMAGE.bytes)
   assert.equal(restoredRes.value.session.images.length, 1)
 })
+
+test('运行时版本自检接受 DSH 0.3.x，仍对不支持的版本告警', (t) => {
+  const previous = process.env.DSH_INSTALL_DIR
+  const useVersion = (version) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-image-reference-version-'))
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ version }))
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+    process.env.DSH_INSTALL_DIR = dir
+  }
+  try {
+    useVersion('0.3.0-rc.2')
+    const supported = fixture(t)
+    assert.equal(
+      supported.warnings.some((warning) => warning.includes('不在支持范围')),
+      false,
+      'DSH 0.3.x 不应触发版本告警',
+    )
+    useVersion('0.4.0')
+    const unsupported = fixture(t)
+    assert.ok(
+      unsupported.warnings.some((warning) => warning.includes('不在支持范围')),
+      '不支持的 major.minor 仍应告警',
+    )
+  } finally {
+    if (previous === undefined) delete process.env.DSH_INSTALL_DIR
+    else process.env.DSH_INSTALL_DIR = previous
+  }
+})

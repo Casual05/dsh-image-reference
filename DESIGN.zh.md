@@ -226,13 +226,13 @@ Agent Loop ── request ──▶ LlmRuntime (ctx.llm.adapters)
 | 与 `dsh-image-once` 冲突 | 双重包裹导致行为异常 | 启动时检测包装标记并自动 fail-open，文档明确提示二选一 |
 | 磁盘缓存持续增长 | `state.json` 与缩略图附件占用空间 | 通过 `maxOccurrences` / `maxEntries` 限制缓存记录数并提供设置页一键清空（仅清除缓存记录，不删除 DSH 已保存的缩略图附件文件） |
 | 插件内部异常 | 影响主对话可用性 | 改写与探测段全链路 fail-open；适配器流本身错误原样透传不吞错 |
-| DSH 大版本不兼容 | 内部接口变更 | 通过 `engines.dsh` 与 `peerDependencies` 限定 `0.2.x`，运行时校验版本并提示 |
+| DSH 大版本不兼容 | 内部接口变更 | 通过 `engines.dsh` 与 `peerDependencies` 限定 `>=0.2.0 <0.4.0`（含 `0.3.0` alpha / rc 预发布），运行时校验版本并提示 |
 
 ---
 
 ## 9. 兼容性与测试
 
-- 插件面向 DSH `0.2.x`，支持 `web`、`desktop` 等 profile，要求 Node.js `>=22.19.0`。运行时还需满足所用 DSH 版本的 Node.js 要求。
+- 插件面向 DSH `>=0.2.0 <0.4.0`，支持 `web`、`desktop` 等 profile，要求 Node.js `>=22.19.0`。运行时还需满足所用 DSH 版本的 Node.js 要求。
 - **测试体系**：所有核心逻辑均拆分为无运行时强依赖的模块，通过 `node:test` 运行独立测试套件（`npm test`），覆盖配置解析、能力缓存、投影与递归 `tool-result`、预设校验、后台队列与取消、持久化原子写、适配器包装以及客户端卡片白名单门禁。
 
 ---
