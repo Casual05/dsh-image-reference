@@ -226,13 +226,13 @@ Agent Loop ── request ──▶ LlmRuntime (ctx.llm.adapters)
 | Conflict with `dsh-image-once` | Double-rewritten adapter requests | Detects wrapper symbol at runtime and fails open; README documents mutual exclusion |
 | Disk growth | `state.json` and thumbnail objects accumulate | `maxOccurrences` / `maxEntries` cap cached record counts and settings provide one-click clear (clears cached records only; does not delete thumbnail attachment files already saved by DSH) |
 | Plugin runtime error | Could disrupt active conversations | Fail-open around projection and probing; inner adapter stream errors pass through untouched |
-| DSH major version changes | Internal API drift | Constrained to `0.2.x` via `engines.dsh` and `peerDependencies`, with runtime version checks |
+| DSH major version changes | Internal API drift | Constrained to `>=0.2.0 <0.4.0` (including `0.3.0` alpha / rc prereleases) via `engines.dsh` and `peerDependencies`, with runtime version checks |
 
 ---
 
 ## 9. Compatibility & Testing
 
-- The plugin targets DSH `0.2.x` with support for `web`, `desktop`, and custom profiles. It requires Node.js `>=22.19.0`. The runtime must also satisfy the Node.js requirement of the DSH version in use.
+- The plugin targets DSH `>=0.2.0 <0.4.0` with support for `web`, `desktop`, and custom profiles. It requires Node.js `>=22.19.0`. The runtime must also satisfy the Node.js requirement of the DSH version in use.
 - **Test suite**: Core modules are decoupled from the DSH host so `npm test` runs the standalone `node:test` suite covering config parsing, capability caching, message projection and nested `tool-result` handling, preset parsing, background queues and cancellation, atomic persistence, adapter wrapping, and client CSS token allowlists.
 
 ---

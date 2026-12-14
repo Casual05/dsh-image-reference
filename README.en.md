@@ -5,7 +5,7 @@
 **Reduce time to first token (TTFT) in image-heavy DeepSeek Harness (DSH) chats with lightweight references for older images.**
 
 [![npm version](https://img.shields.io/npm/v/dsh-image-reference?color=cb3837&logo=npm)](https://www.npmjs.com/package/dsh-image-reference)
-[![DSH](https://img.shields.io/badge/DSH-0.2.x-4D6BFE?logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)
+[![DSH](https://img.shields.io/badge/DSH-0.2.x%20%7C%200.3.x-4D6BFE?logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)
 [![Node.js](https://img.shields.io/badge/node-%3E%3D22.19.0-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![GitHub stars](https://img.shields.io/github/stars/Casual05/dsh-image-reference?style=flat&logo=github)](https://github.com/Casual05/dsh-image-reference/stargazers)
@@ -159,8 +159,8 @@ For queue limits, concurrency, retries, provider allowlists, or custom prompts, 
 
 ## Compatibility & Testing
 
-- The plugin targets DSH `0.2.x` and has been tested with `0.2.2-rc.5`.
-- The plugin requires Node.js `>=22.19.0`. Your runtime must also satisfy the Node.js requirement of your DSH version. For example, DSH `0.2.2-rc.5` requires Node.js `>=24.9.0`.
+- The plugin declares support for DSH `>=0.2.0 <0.4.0`, covering `0.2.x` and `0.3.x` (including the `0.3.0` alpha / rc prereleases); it has been tested with `0.2.2-rc.5`, `0.3.0-alpha.1`, `0.3.0-rc.1`, and `0.3.0-rc.2`.
+- The plugin requires Node.js `>=22.19.0`. Your runtime must also satisfy the Node.js requirement of your DSH version. For example, DSH `0.3.0` requires Node.js `^24.22.3 || >=26.13.1`.
 - **Tests**: Run `npm test` to execute the standalone test suite.
 - **Design document**: See the [Design Document (DESIGN.en.md)](DESIGN.en.md) for architectural details and trade-offs.
 

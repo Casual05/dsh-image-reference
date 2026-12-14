@@ -5,7 +5,7 @@
 **为 DeepSeek Harness（DSH）带图长会话降低首字延迟（TTFT）的上下文减负插件。**
 
 [![npm version](https://img.shields.io/npm/v/dsh-image-reference?color=cb3837&logo=npm)](https://www.npmjs.com/package/dsh-image-reference)
-[![DSH](https://img.shields.io/badge/DSH-0.2.x-4D6BFE?logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)
+[![DSH](https://img.shields.io/badge/DSH-0.2.x%20%7C%200.3.x-4D6BFE?logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)
 [![Node.js](https://img.shields.io/badge/node-%3E%3D22.19.0-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![GitHub stars](https://img.shields.io/github/stars/Casual05/dsh-image-reference?style=flat&logo=github)](https://github.com/Casual05/dsh-image-reference/stargazers)
@@ -159,8 +159,8 @@ dsh plugin --profile web add (Get-Location).Path
 
 ## 兼容性与测试
 
-- 插件面向 DSH `0.2.x`，已在 `0.2.2-rc.5` 验证。
-- 插件要求 Node.js `>=22.19.0`。运行时还需满足所用 DSH 版本的 Node.js 要求。例如，DSH `0.2.2-rc.5` 需要 Node.js `>=24.9.0`。
+- 插件版本声明为 DSH `>=0.2.0 <0.4.0`，覆盖 `0.2.x` 与 `0.3.x`（含 `0.3.0` 的 alpha / rc 预发布版本）；已在 `0.2.2-rc.5`、`0.3.0-alpha.1`、`0.3.0-rc.1`、`0.3.0-rc.2` 验证。
+- 插件要求 Node.js `>=22.19.0`。运行时还需满足所用 DSH 版本的 Node.js 要求。例如，DSH `0.3.0` 需要 Node.js `^24.22.3 || >=26.13.1`。
 - **运行测试**：在项目根目录执行 `npm test` 即可运行独立单元测试。
 - **设计文档**：关于插件的架构设计与工程取舍，请参阅 [设计文档（DESIGN.zh.md）](DESIGN.zh.md)。
 
