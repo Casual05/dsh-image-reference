@@ -45,10 +45,10 @@ dsh plugin --profile web add dsh-image-reference
 
 ### 通过 GitHub Release 安装包
 
-前往 [GitHub Releases](https://github.com/Casual05/dsh-image-reference/releases) 下载对应版本的 `.tgz` 安装包（以 `0.2.2` 为例），桌面端可在 **插件 → 添加插件** 中选择该文件，CLI 可执行：
+前往 [GitHub Releases](https://github.com/Casual05/dsh-image-reference/releases) 下载对应版本的 `.tgz` 安装包（以 `0.3.0` 为例），桌面端可在 **插件 → 添加插件** 中选择该文件，CLI 可执行：
 
 ```bash
-dsh plugin --profile web add ./dsh-image-reference-0.2.2.tgz
+dsh plugin --profile web add ./dsh-image-reference-0.3.0.tgz
 ```
 
 ### 从源码安装

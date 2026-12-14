@@ -45,10 +45,10 @@ dsh plugin --profile web add dsh-image-reference
 
 ### Install from GitHub Release
 
-Download the `.tgz` package for the desired version from [GitHub Releases](https://github.com/Casual05/dsh-image-reference/releases) (using `0.2.2` as an example), then add it via **Plugins → Add plugin** in Desktop or run:
+Download the `.tgz` package for the desired version from [GitHub Releases](https://github.com/Casual05/dsh-image-reference/releases) (using `0.3.0` as an example), then add it via **Plugins → Add plugin** in Desktop or run:
 
 ```bash
-dsh plugin --profile web add ./dsh-image-reference-0.2.2.tgz
+dsh plugin --profile web add ./dsh-image-reference-0.3.0.tgz
 ```
 
 ### Install from source

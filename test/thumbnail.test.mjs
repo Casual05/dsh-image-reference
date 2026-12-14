@@ -20,11 +20,12 @@ function makeState() {
 }
 
 function makeAttachments(options = {}) {
-  const calls = { read: 0, save: 0 }
+  const calls = { read: 0, save: 0, targets: [] }
   return {
     calls,
     async readImageRequest(ref, target) {
       calls.read += 1
+      calls.targets.push(target)
       if (options.fail === true) throw new Error('read failed')
       return { data: new Uint8Array([1, 2, 3]), mediaType: ref.mediaType, width: target.width, height: target.height }
     },
@@ -84,4 +85,22 @@ test('失败后记冷却，重复入队被跳过', async () => {
   await service.drain()
   assert.equal(attachments.calls.read, 1)
   assert.equal(service.stats().skipped, 1)
+})
+
+test('缩略图请求同时携带 DSH 0.2.x 与 0.3.x 所需的字节上限字段', async () => {
+  const settings = readSettings({ features: { thumbnail: true } })
+  const state = makeState()
+  const attachments = makeAttachments()
+  const service = new ThumbnailService({ attachments, settings: () => settings, state, logger: { info() {}, warn() {} } })
+  service.enqueue({ ref: REF })
+  await service.drain()
+  assert.equal(attachments.calls.targets.length, 1)
+  const target = attachments.calls.targets[0]
+  for (const field of ['width', 'height', 'maxBytes', 'maxImageBytes', 'imageTargetBytes']) {
+    assert.ok(Number.isInteger(target[field]) && target[field] > 0, `${field} 必须是正整数`)
+  }
+  assert.equal(target.maxBytes, settings.thumbnail.maxBytes)
+  assert.equal(target.maxImageBytes, settings.thumbnail.maxBytes)
+  assert.equal(target.imageTargetBytes, settings.thumbnail.maxBytes)
+  assert.ok(target.imageTargetBytes <= target.maxImageBytes)
 })
