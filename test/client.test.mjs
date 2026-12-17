@@ -170,6 +170,16 @@ test('bundle 能在最小 React / 窗口环境下加载并注册卡片', () => {
   const dashTree = tabSlot.component({ sessionId: 's1', t: (key) => key })
   assert.ok(dashTree !== undefined)
 
+  const initialState = fakeReact.useState
+  const ttft = { fullAvgMs: 100, steadyAvgMs: 300, estimateCount: 3, estimatedSavedMs: -600, deltaMs: -200, reductionPct: -200 }
+  fakeReact.useState = (value) => {
+    fakeReact.useState = initialState
+    return [{ session: { ttft, images: [], replaced: 3 } }, () => {}]
+  }
+  const slower = tabSlot.component({ sessionId: 's1', t: (key, args) => key + (args?.time ?? args?.delta ?? '') })
+  assert.match(JSON.stringify(slower), /dashTtftAdded600 ms/u)
+  assert.match(JSON.stringify(slower), /dashTtftSlower200 ms/u)
+
   assert.ok(sectionSlot, '没有注册 settings.section 槽')
   assert.equal(sectionSlot.options.id, 'image-reference')
   assert.equal(sectionSlot.options.order, 32)

@@ -173,6 +173,13 @@ By default, state is saved to `$DSH_PROFILE_DIR/image-reference/state.json` (typ
 
 ---
 
+### 6.3 Metrics and write confirmation
+
+- After success, check re-reads against the session’s prior replacements. Parent views aggregate child sessions only for display. Each session keeps up to 256 recent re-read keys for deduplication.
+- Each occurrence has one status. DSH-offloaded images can gain text references. Requests containing only those images do not enter TTFT comparisons.
+- Estimate version 2 adds the route’s mean full-image latency minus each steady latency, including negative differences. Legacy averages and samples survive while the cumulative estimate starts fresh.
+- With persistence enabled, manual clears report write failures and retain background retries. Shutdown checks for pending changes, allows two extra retries and waits up to five seconds.
+
 ## 7. Runtime Architecture & Modules
 
 ### 7.1 Request & Background Flow

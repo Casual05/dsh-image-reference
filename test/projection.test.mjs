@@ -111,7 +111,8 @@ test('offloaded 的块直接替换、不进入 pending', () => {
   const result = projectMessages([userMessage(block)], env)
   assert.equal(result.messages[0].content[0].type, 'text')
   assert.equal(result.pending.length, 0)
-  assert.equal(result.replaced, 1)
+  assert.equal(result.replaced, 0)
+  assert.equal(result.details[0].status, 'offloaded')
 })
 
 test('重看路径不可用或后台信息未准备好时保留原图', () => {
@@ -218,4 +219,12 @@ test('子代理 agent-message 计入最近轮次边界，更早轮次的图片�
   assert.equal(result.replaced, 1)
   assert.equal(result.messages[0].content[0].type, 'text')
   assert.equal(result.messages[1], turn2)
+})
+
+test('等待中的相同附件每个位置仅产生一条状态', () => {
+  const env = makeEnv({ hasSent: () => true, waitForCaption: () => true })
+  const result = projectMessages([userMessage(image(), image())], env)
+  assert.deepEqual(result.details.map((d) => d.status), ['waiting', 'waiting'])
+  assert.equal(result.waiting, 2)
+  assert.equal(result.messages[0].content.length, 2)
 })

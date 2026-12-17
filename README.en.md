@@ -23,7 +23,7 @@ As a chat with screenshots grows, follow-up turns can repeatedly re-upload earli
 - **Keep recent images, lighten older ones**: Retains full images for the latest user turn and its tool outputs by default, replacing older eligible images once the request reaches the threshold.
 - **Non-blocking background preparation**: Descriptions and thumbnails are generated asynchronously in the background. First-time images follow the normal DSH path, and failed or interrupted turns are never marked as sent so retries keep full images.
 - Built-in `auto`, `standard`, `error-screenshot`, and `ui-layout` presets capture image details. You can also set a custom `caption.prompt`.
-- **Visual stats dashboard**: Inspect payload savings, TTFT speedup, `read_image` re-reads, and cached image descriptions from the session **Image Ref** tab or the right sidebar pane. Stats persist to disk and automatically roll up subagent sessions into the parent session view.
+- **Visual stats dashboard**: Inspect payload savings, TTFT changes, `read_image` re-reads, and cached image descriptions from the session **Image Ref** tab or the right sidebar pane. Stats persist to disk and automatically roll up subagent sessions into the parent session view.
 - **Native DSH settings UI**: Configure toggles, presets, routing, and cache controls under **Settings → Image Ref** or **Settings → Plugins → dsh-image-reference → Configure**—most options take effect immediately without editing YAML.
 - **Graceful fallback & disk persistence**: Falls back cleanly to available references or original images if a background task fails, and persists the ledger and cache to disk across restarts.
 
@@ -154,6 +154,7 @@ For queue limits, concurrency, retries, provider allowlists, or custom prompts, 
 ## Performance & Privacy
 
 - **Additional vision calls**: Generating a description generally requires one extra background vision call per attachment and description configuration. Routing descriptions to a separate provider sends the image to that provider. Thumbnails also consume vision tokens.
+- **Dashboard metrics** count completed, successful requests. Re-reads are session-specific. Images already offloaded by DSH contribute no replacements or byte savings. Starting in 0.3.1, the cumulative TTFT estimate includes slowdowns. Existing samples remain available while the net estimate starts fresh. The dashboard shows it after three steady requests with a full-image baseline on the same route.
 - **Latency & prompt caching**: Switching an earlier image from an inline payload to a reference may invalidate the provider's prompt cache after that point. End-to-end TTFT gains depend on upload bandwidth, cache hit rate, model speed, and whether follow-up `read_image` calls are needed.
 - **Plaintext local storage**: By default, state is stored at `~/.dsh/profiles/<profile>/image-reference/state.json`, which contains OCR text and descriptions in plaintext. To wipe existing cached data before switching to memory-only mode, click **Clear memory** first, then disable **Save memory to disk** and restart DSH.
 

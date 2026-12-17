@@ -231,3 +231,69 @@ test('telemetry 落盘恢复、clearAll 清空与 sessions 容量淘汰', async 
   assert.deepEqual(next.getTelemetry().sessions, {})
   await next.close()
 })
+
+test('清空失败明确拒绝，保留旧文件，关闭时可以恢复写入', async (t) => {
+  const dir = tempDir()
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const file = path.join(dir, 'state.json')
+  const store = makeStore(file)
+  store.markSent(['before'])
+  await store.flush()
+  store.replaceFile = async () => { throw new Error('sensitive path') }
+  await assert.rejects(store.clearAll(), /磁盘写入失败/u)
+  assert.equal(store.isSent('before'), false)
+  assert.ok(JSON.parse(fs.readFileSync(file)).sent.before)
+  store.replaceFile = fs.promises.rename
+  await store.close()
+  assert.deepEqual(JSON.parse(fs.readFileSync(file)).sent, {})
+})
+
+test('关闭时补写写入循环退出到 finally 之间的修改', async (t) => {
+  const dir = tempDir()
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const file = path.join(dir, 'state.json')
+  const done = Promise.withResolvers()
+  let writes = 0
+  const store = makeStore(file, {
+    replaceFile: (from, to) => new Promise((resolve) => setImmediate(() => {
+      fs.renameSync(from, to)
+      resolve()
+      if (++writes === 1) queueMicrotask(() => {
+        store.markSent(['last'])
+        done.resolve(store.close())
+      })
+    })),
+  })
+  store.markSent(['before'])
+  await store.flush()
+  await done.promise
+  assert.equal(store.dirty, false)
+  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(file)).sent), ['before', 'last'])
+})
+
+test('持续写入失败时关闭重试次数有限', async (t) => {
+  const dir = tempDir()
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  let attempts = 0
+  const store = makeStore(path.join(dir, 'state.json'), {
+    replaceFile: async () => { attempts++; throw new Error('busy') },
+  })
+  store.markSent(['before'])
+  await assert.rejects(store.close(), /磁盘写入失败/u)
+  assert.equal(attempts, 3)
+})
+
+test('旧 TTFT 样本保留，旧的单向节省时间不混入新统计', async (t) => {
+  const dir = tempDir()
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const file = path.join(dir, 'state.json')
+  const ttft = { estimatedSavedMs: 1000, steadyCount: 1, steadySum: 60, samples: [{ kind: 'steady', ttftMs: 60 }] }
+  fs.writeFileSync(file, JSON.stringify({ version: 1, telemetry: { totals: { ttft } } }))
+  const store = makeStore(file)
+  store.load()
+  const current = store.getTelemetry().totals.ttft
+  assert.equal(current.estimatedSavedMs, 0)
+  assert.equal(current.estimateCount, 0)
+  assert.equal(current.samples[0].ttftMs, 60)
+  await store.close()
+})

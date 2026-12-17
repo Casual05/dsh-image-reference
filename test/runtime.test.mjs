@@ -770,3 +770,103 @@ test('运行时版本自检接受 DSH 0.2.x 与 0.3.x，仍对不支持的版本
     else process.env.DSH_INSTALL_DIR = previous
   }
 })
+
+async function dashboard(fx, sessionId = 's') {
+  return (await fx.rpcHandlers.get('/dsh-image-reference')('dashboard', { sessionId })).value
+}
+
+test('失败、空流与被中断的替换不计收益，重试只计一次', async (t) => {
+  const fx = fixture(t)
+  await fx.request({}, true)
+  await assert.rejects(fx.request({ async *behavior() { yield DELTA; throw new Error('failed') } }, true))
+  await fx.request({ async *behavior() {} }, true)
+  await fx.request({ async *behavior() { yield DELTA; yield { type: 'finish', reason: { kind: 'aborted' } } } }, true)
+  const snap = await dashboard(fx)
+  assert.equal(snap.session.replaced, 0)
+  assert.equal(snap.totals.originalBytes, 0)
+  assert.deepEqual(snap.session.ttft.samples, [])
+  await fx.request({}, true)
+  assert.equal((await dashboard(fx)).totals.replaced, 1)
+})
+
+test('会话之间不共享回读判定，重启后同一工具结果不重复计数', async (t) => {
+  const fx = fixture(t)
+  await fx.request({}, true)
+  await fx.request({}, true)
+  const tool = { id: 'tool', role: 'tool', content: MESSAGES[0].content }
+  await fx.request({ sessionId: 'other', messages: [tool] }, true)
+  assert.equal((await dashboard(fx, 'other')).session.rereads, 0)
+  await fx.close()
+  const next = fixture(t, {}, { dir: fx.dir })
+  await next.request({ messages: [tool] }, true)
+  await next.request({ messages: [tool] }, true)
+  assert.equal((await dashboard(next)).session.rereads, 1)
+  assert.equal((await dashboard(next)).totals.rereads, 1)
+  await next.close()
+})
+
+test('DSH 原生卸载保留文字，不计入替换、体积或 TTFT', async (t) => {
+  const fx = fixture(t)
+  const messages = [{ ...MESSAGES[0], content: [{ ...MESSAGES[0].content[0], offloaded: true }] }]
+  const result = await fx.request({ messages, async *behavior() { yield DELTA; yield FINISH } }, true)
+  assert.equal(firstBlock(result).type, 'text')
+  const { session } = await dashboard(fx)
+  assert.equal(session.replaced, 0)
+  assert.equal(session.originalBytes, 0)
+  assert.equal(session.savedBytes, 0)
+  assert.equal(session.images[0].status, 'offloaded')
+  assert.deepEqual(session.ttft.samples, [])
+})
+
+test('稳定引用比原图慢时负收益在重启后保留', async (t) => {
+  const fx = fixture(t)
+  t.mock.timers.enable({ apis: ['Date'], now: 1000 })
+  for (const ms of [100, 150, 300]) {
+    await fx.request({ async *behavior() { t.mock.timers.tick(ms); yield DELTA; yield FINISH } }, true)
+  }
+  assert.equal((await dashboard(fx)).session.ttft.estimatedSavedMs, -200)
+  await fx.close()
+  const next = fixture(t, {}, { dir: fx.dir })
+  const { totals, session } = await dashboard(next)
+  assert.equal(totals.ttft.estimatedSavedMs, -200)
+  assert.equal(session.ttft.estimatedSavedMs, -200)
+  assert.equal(session.ttft.estimateCount, 1)
+  await next.close()
+})
+
+test('首次替换与新工具图片在同一请求出现，不追溯认定为回读', async (t) => {
+  const fx = fixture(t)
+  await fx.request({}, true)
+  const tool = { id: 'tool', role: 'tool', content: MESSAGES[0].content }
+  await fx.request({ messages: [...MESSAGES, tool] }, true)
+  assert.equal((await dashboard(fx)).session.rereads, 0)
+})
+
+test('面板清空遇到磁盘错误时返回失败，恢复后可以重试', async (t) => {
+  const fx = fixture(t)
+  const handler = fx.rpcHandlers.get('/dsh-image-reference')
+  fs.mkdirSync(fx.file)
+  try {
+    for (const action of ['clearAll', 'clearCaptions']) {
+      const result = await handler('dashboard', { action })
+      assert.equal(result.ok, false)
+      assert.equal(result.error.code, 'clear-failed')
+      assert.ok(!result.error.message.includes(fx.dir))
+    }
+  } finally {
+    fs.rmdirSync(fx.file)
+  }
+  assert.equal((await handler('dashboard', { action: 'clearAll' })).ok, true)
+})
+
+test('旧账本回读只匹配同会话的历史替换', async (t) => {
+  const key = occurrenceKey('s', MESSAGES[0], '0', MESSAGES[0].content[0])
+  const fx = fixture(t, {}, { savedState: {
+    version: 1, sent: { [key]: 1 }, forms: { [key]: { policy: 'p', form: 'path', at: 2 } },
+  } })
+  const messages = [{ id: 'tool', role: 'tool', content: MESSAGES[0].content }]
+  await fx.request({ messages, sessionId: 'other' }, true)
+  await fx.request({ messages }, true)
+  assert.equal((await dashboard(fx, 'other')).session.rereads, 0)
+  assert.equal((await dashboard(fx)).session.rereads, 1)
+})
