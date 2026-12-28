@@ -87,7 +87,7 @@ test('失败后记冷却，重复入队被跳过', async () => {
   assert.equal(service.stats().skipped, 1)
 })
 
-test('缩略图请求同时携带 DSH 0.2.x 与 0.3.x 所需的字节上限字段', async () => {
+test('缩略图请求同时携带各版本 DSH 所需的字节上限字段', async () => {
   const settings = readSettings({ features: { thumbnail: true } })
   const state = makeState()
   const attachments = makeAttachments()

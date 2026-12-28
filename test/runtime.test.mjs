@@ -748,7 +748,7 @@ test('主会话面板自动聚合子智能体会话统计，且重启后仍保�
   assert.equal(restoredRes.value.session.images.length, 1)
 })
 
-test('运行时版本自检接受 DSH 0.2.x 与 0.3.x，仍对不支持的版本告警', (t) => {
+test('运行时版本自检接受 DSH 0.2.x、0.3.x 与 0.4.x，仍对不支持的版本告警', (t) => {
   const previous = process.env.DSH_INSTALL_DIR
   const useVersion = (version) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-image-reference-version-'))
@@ -764,7 +764,9 @@ test('运行时版本自检接受 DSH 0.2.x 与 0.3.x，仍对不支持的版本
     assert.equal(warns('0.2.2-rc.5'), false, 'DSH 0.2.2-rc.5 不应触发版本告警')
     assert.equal(warns('0.3.0-rc.2'), false, 'DSH 0.3.0-rc.2 不应触发版本告警')
     assert.equal(warns('0.3.0'), false, 'DSH 0.3.0 不应触发版本告警')
-    assert.equal(warns('0.4.0'), true, '不支持的 major.minor 仍应告警')
+    assert.equal(warns('0.4.0-rc.1'), false, 'DSH 0.4.0-rc.1 不应触发版本告警')
+    assert.equal(warns('0.4.0'), false, 'DSH 0.4.0 不应触发版本告警')
+    assert.equal(warns('0.5.0'), true, '不支持的 major.minor 仍应告警')
   } finally {
     if (previous === undefined) delete process.env.DSH_INSTALL_DIR
     else process.env.DSH_INSTALL_DIR = previous
